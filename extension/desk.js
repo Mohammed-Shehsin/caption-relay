@@ -1,0 +1,250 @@
+import { Capture, ENGINE, sendPhrase } from "./capture.js";
+
+const el = (id) => document.getElementById(id);
+const languageNames = new Intl.DisplayNames(["en"], { type: "language" });
+const languageLabels = { ba: "Bashkir", ff: "Fulah", ns: "Northern Sotho", ss: "Swati", tl: "Tagalog" };
+const nameOf = (code) => languageLabels[code] || languageNames.of(code) || code;
+let candidate, session, expiry, pip, pipLine, pipState;
+let ready = false, checking = false, mode = "tab", caption = "", detected = "";
+let state = "Subtitles", firstProbe = true, overlay = false;
+let sampleRequest;
+
+function message(text, isError = false) {
+  el("status").textContent = text;
+  el("status").dataset.error = String(isError);
+}
+
+function renderCaption() {
+  const target = el("language").value || "en";
+  const placeholder = session ? "Listening for speech…" : "Your subtitles will appear here.";
+  el("caption").textContent = caption || placeholder;
+  el("caption").classList.toggle("empty", !caption);
+  el("caption").lang = caption ? target : "en";
+  el("monitor-state").textContent = state;
+  el("detected").textContent = detected ? nameOf(detected) : "Auto-detect";
+  el("destination").textContent = nameOf(target);
+  if (pip && !pip.closed) {
+    pipLine.textContent = caption || placeholder;
+    pipLine.lang = caption ? target : "en";
+    pipState.textContent = detected ? nameOf(detected) + " → " + nameOf(target) : state;
+  }
+}
+
+function controls() {
+  el("sources").disabled = !!session;
+  el("toggle").disabled = !!sampleRequest || (!session && (!ready || (mode === "tab" && !candidate?.supported)));
+  el("sample").disabled = !ready || !!sampleRequest || !!session;
+  el("toggle").textContent = session ? "Stop captions" : "Start captions";
+  el("toggle").dataset.active = String(!!session);
+  const tab = session?.tab || candidate;
+  el("source-detail").textContent = mode === "system"
+    ? "Choose Entire screen and enable Share system audio. This includes sound from other apps."
+    : tab?.supported ? "Selected tab · " + tab.label : "Click the extension on the website playing your media.";
+}
+
+async function checkEngine() {
+  if (checking) return;
+  checking = true;
+  try {
+    const response = await fetch(ENGINE + "/health", {
+      cache: "no-store", credentials: "omit", redirect: "error", signal: AbortSignal.timeout(2500)
+    });
+    const body = await response.json();
+    ready = response.ok && body.service === "caption-relay" && body.protocol === 1;
+  } catch { ready = false; }
+  finally { checking = false; }
+  el("engine").textContent = ready ? "Engine ready" : "Engine offline";
+  el("engine").dataset.state = ready ? "ready" : "offline";
+  if (firstProbe && !ready) el("setup").open = true;
+  firstProbe = false;
+  if (!ready && session) stop("Lost the engine. Run Start-Captions.cmd to reconnect.", true);
+  controls();
+}
+
+function tabMessage(active, data) {
+  if (active?.mode !== "tab" || !overlay) return;
+  void chrome.tabs.sendMessage(active.tab.id, data, { frameId: 0 }).catch(() => {});
+}
+
+function showCaption(active, result) {
+  if (session !== active) return;
+  caption = result.text;
+  detected = result.source || "";
+  const duration = Math.max(3400, Math.min(9000, 1400 + caption.length * 62));
+  tabMessage(active, { type: "relay.caption", text: caption, target: active.target, until: Date.now() + duration });
+  renderCaption();
+  clearTimeout(expiry);
+  expiry = setTimeout(() => { caption = ""; renderCaption(); }, duration);
+}
+
+function stop(reason = "", error = false) {
+  const previous = session;
+  session = null;
+  previous?.close();
+  tabMessage(previous, { type: "relay.clear" });
+  overlay = false;
+  clearTimeout(expiry);
+  caption = detected = "";
+  state = "Subtitles";
+  controls();
+  renderCaption();
+  message(reason, error);
+}
+
+async function start() {
+  if (session || sampleRequest || !ready || (mode === "tab" && !candidate?.supported)) return;
+  const active = new Capture(mode, candidate, el("language").value, {
+    caption: (result) => showCaption(active, result),
+    lag: () => { if (session === active) message("The engine is catching up. Some audio was skipped."); },
+    ended: (reason) => { if (session === active) stop(reason, true); }
+  });
+  session = active;
+  caption = detected = "";
+  state = "Connecting audio";
+  message("");
+  renderCaption();
+  controls();
+  try {
+    await active.start();
+    if (session !== active) return;
+    if (active.mode === "tab") {
+      try {
+        await chrome.scripting.executeScript({ target: { tabId: active.tab.id }, files: ["overlay.js"] });
+        if (session !== active) return;
+        overlay = true;
+      } catch {
+        if (session !== active) return;
+        message("Chrome blocked the on-page overlay. Use Float captions to see subtitles over the player.");
+      }
+    }
+    state = "Live subtitles";
+    renderCaption();
+  } catch (error) {
+    if (session !== active) return;
+    let reason = error.message || "Audio capture failed.";
+    if (error.name === "NotAllowedError") reason = "Sharing was cancelled or blocked. Start again and allow audio capture.";
+    if (active.mode === "tab" && /invoked|activeTab|cannot access|permission/i.test(reason)) {
+      reason = "Click the extension icon on the media tab again, then start captions.";
+    }
+    stop(reason, true);
+  }
+}
+
+async function testSample() {
+  if (!ready || session || sampleRequest) return;
+  const request = sampleRequest = new AbortController();
+  const target = el("language").value;
+  const timer = setTimeout(() => request.abort(), 45000);
+  controls();
+  state = "Testing English speech";
+  caption = detected = "";
+  renderCaption();
+  message("Processing the included English clip on this computer…");
+  try {
+    const wav = await fetch(chrome.runtime.getURL("sample.wav")).then((r) => r.arrayBuffer());
+    // The bundled sample has a canonical 44-byte WAV header and mono 16 kHz PCM16.
+    const response = await sendPhrase(wav.slice(44), target, request.signal);
+    const result = await response.json();
+    if (sampleRequest !== request) return;
+    if (!response.ok || !result.text) throw Error(result.error || "The model returned an empty caption.");
+    state = "Sample result";
+    caption = result.text;
+    detected = result.source;
+    message("The speaker says “Tomorrow morning we are taking the train to Krakow.”");
+  } catch (error) {
+    if (sampleRequest !== request) return;
+    state = "Subtitles";
+    message("Sample check failed. " + error.message, true);
+  } finally {
+    clearTimeout(timer);
+    if (sampleRequest === request) {
+      sampleRequest = null;
+      controls();
+      renderCaption();
+    }
+  }
+}
+
+async function floatCaptions() {
+  if (pip && !pip.closed) { pip.close(); return; }
+  try {
+    pip = await documentPictureInPicture.requestWindow({ width: 540, height: 164 });
+    const doc = pip.document;
+    doc.title = "Caption Relay";
+    doc.documentElement.lang = "en";
+    doc.body.style.cssText = "margin:0;box-sizing:border-box;min-height:100vh;display:flex;flex-direction:column;justify-content:center;gap:6px;padding:12px 20px;background:#102c30;color:#f8fbf2;font:600 clamp(16px,5vw,27px)/1.28 system-ui,sans-serif;overflow-wrap:anywhere";
+    pipState = doc.createElement("small");
+    pipState.style.cssText = "font:600 12px/1.3 system-ui,sans-serif;color:#a7e4c1";
+    pipLine = doc.createElement("div");
+    pipLine.dir = "auto";
+    pipLine.setAttribute("aria-live", "polite");
+    doc.body.append(pipState, pipLine);
+    el("float").textContent = "Close float";
+    pip.addEventListener("pagehide", () => { pip = null; el("float").textContent = "Float captions"; }, { once: true });
+    renderCaption();
+  } catch (error) { message("Floating captions could not open. " + error.message, true); }
+}
+
+async function init() {
+  const [codes, saved, selected] = await Promise.all([
+    fetch(chrome.runtime.getURL("languages.json")).then((r) => r.json()),
+    chrome.storage.local.get("target"), chrome.storage.session.get("candidate")
+  ]);
+  const top = ["en", "pl", "ml", "hi"];
+  const other = codes.filter((c) => !top.includes(c)).sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
+  for (const [label, items] of [["Quick choices", top], ["More languages", other]]) {
+    const group = document.createElement("optgroup");
+    group.label = label;
+    items.forEach((code) => group.append(new Option(nameOf(code), code)));
+    el("language").append(group);
+  }
+  el("language").value = codes.includes(saved.target) ? saved.target : "en";
+  candidate = selected.candidate;
+  renderCaption();
+  controls();
+
+  el("toggle").onclick = () => { if (session) stop(); else void start(); };
+  el("float").disabled = !("documentPictureInPicture" in window);
+  el("float").onclick = floatCaptions;
+  el("check").onclick = checkEngine;
+  el("sample").onclick = testSample;
+  el("language").onchange = () => {
+    const target = el("language").value;
+    void chrome.storage.local.set({ target });
+    sampleRequest?.abort();
+    sampleRequest = null;
+    if (!session) { state = "Subtitles"; detected = ""; message(""); }
+    session?.setTarget(target);
+    clearTimeout(expiry);
+    caption = "";
+    tabMessage(session, { type: "relay.clear" });
+    controls();
+    renderCaption();
+  };
+  el("sources").onchange = (event) => {
+    mode = event.target.value;
+    message("");
+    controls();
+  };
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "session" && changes.candidate) {
+      candidate = changes.candidate.newValue;
+      controls();
+    }
+  });
+  chrome.tabs.onRemoved.addListener((id) => {
+    if (candidate?.id === id) candidate = null;
+    if (session?.mode === "tab" && session.tab.id === id) stop("The media tab was closed.");
+    controls();
+  });
+  chrome.tabs.onUpdated.addListener((id, change) => {
+    if (session?.mode === "tab" && session.tab.id === id && change.status === "loading") {
+      stop("The media tab navigated. Click the extension on that page to start again.");
+    }
+  });
+  window.addEventListener("pagehide", () => { if (session) stop(); });
+  void checkEngine();
+  setInterval(checkEngine, 5000);
+}
+
+init().catch((error) => { message("The caption desk could not start. " + error.message, true); });

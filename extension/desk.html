@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Caption Relay</title>
+  <link rel="icon" href="icons/32.png">
+  <link rel="stylesheet" href="desk.css">
+  <script type="module" src="desk.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <img src="icons/48.png" width="38" height="38" alt="">
+      <h1>Caption Relay</h1>
+      <span class="engine" id="engine" role="status">Connecting</span>
+    </header>
+    <section class="monitor" aria-label="Live subtitles">
+      <div class="monitor-head"><span class="signal" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span id="monitor-state">Subtitles</span></div>
+      <p class="caption empty" id="caption" aria-live="polite" aria-atomic="true" dir="auto">Your subtitles will appear here.</p>
+      <div class="language-line"><span id="detected">Auto-detect</span><span class="route" aria-hidden="true">→</span><span id="destination">English</span></div>
+    </section>
+    <fieldset id="sources">
+      <legend>Audio source</legend>
+      <div class="switch">
+        <label><input type="radio" name="source" value="tab" checked><span>Chrome tab</span></label>
+        <label><input type="radio" name="source" value="system"><span>Computer audio</span></label>
+      </div>
+      <p class="hint" id="source-detail">Choose the extension on a media tab.</p>
+    </fieldset>
+    <label class="field-label" for="language">Subtitle language</label>
+    <select id="language"></select>
+    <div class="actions">
+      <button id="toggle" type="button" class="primary" disabled>Start captions</button>
+      <button id="float" type="button" class="secondary">Float captions</button>
+    </div>
+    <p id="status" role="status" aria-live="polite"></p>
+    <details id="setup">
+      <summary>Local engine setup</summary>
+      <p>Run <strong>Start-Captions.cmd</strong> in the extracted folder. The first run downloads the speech and translation models. Keep the engine running while you use captions.</p>
+      <div class="setup-actions">
+        <button id="check" type="button" class="text-button">Check connection</button>
+        <button id="sample" type="button" class="text-button" disabled>Test with English speech</button>
+      </div>
+    </details>
+  </main>
+</body>
+</html>
