@@ -65,6 +65,11 @@
     paint();
     timer = setTimeout(clear, Math.max(0, current.until - Date.now()));
   });
+  document.addEventListener("seeking", e => {
+    if (e.target instanceof HTMLMediaElement) {
+      clear(); void chrome.runtime.sendMessage({type:"relay.seek"}).catch(() => {});
+    }
+  }, true);
   document.addEventListener("fullscreenchange", paint);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) paint(); });
 })();

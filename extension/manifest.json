@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Caption Relay",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "Translate speech from a media tab or shared computer audio into live subtitles on your own computer.",
   "minimum_chrome_version": "116",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxm+WOvcqQcVwA1w1TdF5wF+hvOiT523WHp8xerZUfHwMax3Fao2wxHuY9xeq/HcwYL91s0lxRfgQrwoY/iMmWn7F4jxw3YYYiuM4a5a/vy4wgZiDVsfxjFKeYjjKiBHamUMYGvWQbwLN6ATjyn0yPt5xOBBaNZ+3oMfIhGIs8uJ8uKg6WhkcyS+3PJlDO90wqSN1nZndy/q4LXmbyNGiQNqVUIp1YN3waS5t7Z5halbD+MgBRbYlkPxhr64unl53Rvpv1fMImcl4YEWFnNZIkVOqXpT9m9te2mpcR990FgKkvzbpObNGWRIixiOvfUVj6fsaazACQ2555KG5qcwa6QIDAQAB",
@@ -12,7 +12,7 @@
     "tabCapture"
   ],
   "host_permissions": [
-    "http://127.0.0.1/*"
+    "https://huggingface.co/*"
   ],
   "background": {
     "service_worker": "background.js"
@@ -27,6 +27,10 @@
     "128": "icons/128.png"
   },
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'none'; connect-src 'self' http://127.0.0.1:43175; base-uri 'none'"
-  }
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; object-src 'none'; connect-src 'self' https: http://127.0.0.1:43175; base-uri 'none'"
+  },
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://127.0.0.1/*"
+  ]
 }

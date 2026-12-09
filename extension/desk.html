@@ -35,11 +35,13 @@
       <button id="float" type="button" class="secondary">Float captions</button>
     </div>
     <p id="status" role="status" aria-live="polite"></p>
+    <p class="hint" id="privacy"></p>
     <details id="setup">
-      <summary>Local engine setup</summary>
-      <p>Run <strong>Start-Captions.cmd</strong> in the extracted folder. The first run downloads the speech and translation models. Keep the engine running while you use captions.</p>
-      <div class="setup-actions">
-        <button id="check" type="button" class="text-button">Check connection</button>
+      <summary>Processing settings and speech test</summary>
+      <p>Leave the address empty to process on this device. Your operator can supply a server address and access code.</p>
+      <label>Server address <input id="address" type="url" autocomplete="off"></label>
+      <label>Access code <input id="code" type="password" autocomplete="off"></label>
+      <div class="setup-actions"><button id="check" type="button" class="text-button">Save settings</button>
         <button id="sample" type="button" class="text-button" disabled>Test with English speech</button>
       </div>
     </details>

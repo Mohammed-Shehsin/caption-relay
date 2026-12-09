@@ -69,7 +69,7 @@ class PhraseProcessor extends AudioWorkletProcessor {
 
     // Close on pauses. Use a short breath near the limit in continuous speech.
     const frames = this.phrase.length;
-    if (this.quiet >= 21 || (frames >= 170 && this.quiet >= 5) || frames >= 250) {
+    if (this.quiet >= 13 || (frames >= 70 && this.quiet >= 5) || frames >= 140) {
       if (this.voiced >= 7) {
         const pcm = new Int16Array(frames * FRAME);
         this.phrase.forEach((part, index) => pcm.set(part, index * FRAME));

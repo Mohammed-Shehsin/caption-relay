@@ -1,0 +1,24 @@
+{$CAPTION_DOMAIN} {
+    @preflight {
+        method OPTIONS
+        header Origin chrome-extension://ielcpngicfjdiidmcpodlflmeomlkpai
+    }
+    handle @preflight {
+        header Access-Control-Allow-Origin chrome-extension://ielcpngicfjdiidmcpodlflmeomlkpai
+        header Access-Control-Allow-Headers "Authorization, Content-Type, X-Caption-Relay"
+        header Access-Control-Allow-Methods "GET, POST, OPTIONS"
+        respond 204
+    }
+    @authorized header Authorization "Bearer {$CAPTION_TOKEN}"
+    handle @authorized {
+        request_body {
+            max_size 192KB
+        }
+        reverse_proxy 127.0.0.1:43175 {
+            header_up Host 127.0.0.1:43175
+            header_up Origin chrome-extension://ielcpngicfjdiidmcpodlflmeomlkpai
+            header_up -Authorization
+        }
+    }
+    respond 401
+}

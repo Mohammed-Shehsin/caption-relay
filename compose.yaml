@@ -1,0 +1,21 @@
+services:
+  engine:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    volumes: [models:/models]
+    ports: ["80:80", "443:443"]
+  gateway:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    network_mode: service:engine
+    environment:
+      CAPTION_DOMAIN: ${CAPTION_DOMAIN:?Set the server hostname}
+      CAPTION_TOKEN: ${CAPTION_TOKEN:?Set a random access code}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+volumes:
+  models:
+  certificates:

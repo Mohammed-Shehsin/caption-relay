@@ -1,4 +1,5 @@
-import { Capture, ENGINE, sendPhrase } from "./capture.js";
+import { Capture } from "./capture.js";
+import { configure, prepare, sendPhrase, server } from "./processing.js";
 
 const el = (id) => document.getElementById(id);
 const languageNames = new Intl.DisplayNames(["en"], { type: "language" });
@@ -32,6 +33,7 @@ function renderCaption() {
 
 function controls() {
   el("sources").disabled = !!session;
+  for (const id of ["address","code","check"]) el(id).disabled = !!session || !!sampleRequest;
   el("toggle").disabled = !!sampleRequest || (!session && (!ready || (mode === "tab" && !candidate?.supported)));
   el("sample").disabled = !ready || !!sampleRequest || !!session;
   el("toggle").textContent = session ? "Stop captions" : "Start captions";
@@ -42,23 +44,31 @@ function controls() {
     : tab?.supported ? "Selected tab · " + tab.label : "Click the extension on the website playing your media.";
 }
 
-async function checkEngine() {
-  if (checking) return;
-  checking = true;
-  try {
-    const response = await fetch(ENGINE + "/health", {
-      cache: "no-store", credentials: "omit", redirect: "error", signal: AbortSignal.timeout(2500)
-    });
-    const body = await response.json();
-    ready = response.ok && body.service === "caption-relay" && body.protocol === 1;
-  } catch { ready = false; }
-  finally { checking = false; }
-  el("engine").textContent = ready ? "Engine ready" : "Engine offline";
-  el("engine").dataset.state = ready ? "ready" : "offline";
-  if (firstProbe && !ready) el("setup").open = true;
-  firstProbe = false;
-  if (!ready && session) stop("Lost the engine. Run Start-Captions.cmd to reconnect.", true);
+function checkEngine() {
+  ready = true;
+  el("engine").textContent = server ? "Shared server" : "On device";
+  el("engine").dataset.state = "ready";
+  el("privacy").textContent = server ? "Start sends selected audio to " + server : "Audio stays on this device. First use downloads the selected models.";
   controls();
+}
+
+async function applyServer() {
+  try {
+    const raw = el("address").value.trim();
+    const token = el("code").value.trim();
+    let origin = "";
+    if (raw) {
+      const url = new URL(raw);
+      if ((url.protocol !== "https:" && url.origin !== "http://127.0.0.1:43175") || url.username || url.password || url.search || url.hash || url.pathname !== "/") throw Error("Enter an HTTPS origin without a path.");
+      if (url.protocol === "https:" && !token) throw Error("Enter the server access code.");
+      if (!await chrome.permissions.request({origins:[url.protocol+"//"+url.hostname+"/*"]})) throw Error("Server permission was declined.");
+      origin = url.origin;
+    }
+    await chrome.storage.local.set({origin, token:origin ? token : ""});
+    configure(origin,origin ? token : "");
+    checkEngine();
+    message("Processing settings saved.");
+  } catch (error) { message(error.message,true); }
 }
 
 function tabMessage(active, data) {
@@ -69,6 +79,7 @@ function tabMessage(active, data) {
 function showCaption(active, result) {
   if (session !== active) return;
   caption = result.text;
+  state = "Live · " + result.delay.toFixed(1) + " s after phrase";
   detected = result.source || "";
   const duration = Math.max(3400, Math.min(9000, 1400 + caption.length * 62));
   tabMessage(active, { type: "relay.caption", text: caption, target: active.target, until: Date.now() + duration });
@@ -106,6 +117,7 @@ async function start() {
   controls();
   try {
     await active.start();
+    if (session === active) message("");
     if (session !== active) return;
     if (active.mode === "tab") {
       try {
@@ -134,7 +146,7 @@ async function testSample() {
   if (!ready || session || sampleRequest) return;
   const request = sampleRequest = new AbortController();
   const target = el("language").value;
-  const timer = setTimeout(() => request.abort(), 45000);
+  const timer = setTimeout(() => request.abort(), 600000);
   controls();
   state = "Testing English speech";
   caption = detected = "";
@@ -143,6 +155,7 @@ async function testSample() {
   try {
     const wav = await fetch(chrome.runtime.getURL("sample.wav")).then((r) => r.arrayBuffer());
     // The bundled sample has a canonical 44-byte WAV header and mono 16 kHz PCM16.
+    await prepare(target,request.signal);
     const response = await sendPhrase(wav.slice(44), target, request.signal);
     const result = await response.json();
     if (sampleRequest !== request) return;
@@ -188,7 +201,7 @@ async function floatCaptions() {
 async function init() {
   const [codes, saved, selected] = await Promise.all([
     fetch(chrome.runtime.getURL("languages.json")).then((r) => r.json()),
-    chrome.storage.local.get("target"), chrome.storage.session.get("candidate")
+    chrome.storage.local.get(["target","origin","token"]), chrome.storage.session.get("candidate")
   ]);
   const top = ["en", "pl", "ml", "hi"];
   const other = codes.filter((c) => !top.includes(c)).sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
@@ -199,6 +212,11 @@ async function init() {
     el("language").append(group);
   }
   el("language").value = codes.includes(saved.target) ? saved.target : "en";
+  await chrome.storage.local.setAccessLevel({accessLevel:"TRUSTED_CONTEXTS"});
+  configure(saved.origin || "",saved.token || "");
+  el("address").value = server;
+  el("address").oninput = () => { el("code").value = ""; };
+  el("code").value = saved.token || "";
   candidate = selected.candidate;
   renderCaption();
   controls();
@@ -206,7 +224,7 @@ async function init() {
   el("toggle").onclick = () => { if (session) stop(); else void start(); };
   el("float").disabled = !("documentPictureInPicture" in window);
   el("float").onclick = floatCaptions;
-  el("check").onclick = checkEngine;
+  el("check").onclick = applyServer;
   el("sample").onclick = testSample;
   el("language").onchange = () => {
     const target = el("language").value;
@@ -244,7 +262,14 @@ async function init() {
   });
   window.addEventListener("pagehide", () => { if (session) stop(); });
   void checkEngine();
-  setInterval(checkEngine, 5000);
+  window.addEventListener("modelprogress", e => { if (session || sampleRequest) message(e.detail); });
+  chrome.runtime.onMessage.addListener((data,sender) => {
+    if (data.type === "relay.seek" && session?.mode === "tab" && session.tab.id === sender.tab?.id) {
+      session.setTarget(session.target);
+      clearTimeout(expiry); caption = ""; renderCaption();
+      tabMessage(session,{type:"relay.clear"});
+    }
+  });
 }
 
 init().catch((error) => { message("The caption desk could not start. " + error.message, true); });
