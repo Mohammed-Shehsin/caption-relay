@@ -5,7 +5,7 @@ env.backends.onnx.wasm.wasmPaths = new URL("./vendor/", import.meta.url).href;
 env.backends.onnx.wasm.numThreads = 1;
 env.backends.onnx.wasm.proxy = false;
 const models = new Map();
-const targets = await (await fetch(new URL("languages.json", import.meta.url))).json();
+const targetList = fetch(new URL("languages.json", import.meta.url)).then(r => r.json());
 async function model(task) {
   const speech = task === "automatic-speech-recognition";
   const name = speech ? "Xenova/whisper-tiny" : "Xenova/m2m100_418M";
@@ -22,6 +22,7 @@ let tail = Promise.resolve();
 onmessage = ({data}) => {
   tail = tail.then(async () => {
     try {
+      const targets = await targetList;
       const speech = await model("automatic-speech-recognition");
       if (data.prepare) {
         if (data.target !== "en") await model("translation");
