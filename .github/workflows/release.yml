@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: node tests/timing.cjs
+      - run: node tests/timing.cjs && node tests/tracks.cjs
       - run: python3 scripts/bundle.py
       - name: Publish versioned package
         env:
@@ -19,5 +19,5 @@ jobs:
         run: |
           version=$(jq -r .version extension/manifest.json)
           if ! gh release view "v$version" >/dev/null 2>&1; then
-            gh release create "v$version" CaptionRelay-Chrome.zip --target "$GITHUB_SHA" --title "Caption Relay $version" --notes "Extract CaptionRelay-Chrome.zip and load its folder in Chrome. On-device captions need no Windows launcher. Shared HTTPS servers are optional."
+            gh release create "v$version" CaptionRelay-Chrome.zip --target "$GITHUB_SHA" --title "Caption Relay $version" --notes "Extract CaptionRelay-Chrome.zip and load its folder in Chrome. Timed subtitle tracks, spoken-language selection, and audio delay measurement."
           fi

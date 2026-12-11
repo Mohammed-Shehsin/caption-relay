@@ -61,14 +61,14 @@ class CaptionModels:
             output = output[1:]
         return self.tokenizer.decode(output).strip()
 
-    def caption(self, pcm, target):
+    def caption(self, pcm, target, language=None):
         audio = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768.0
         speech = get_speech_timestamps(audio, self.vad)
         if not speech:
             return {"text": "", "source": "", "target": target}
         audio = audio[speech[0]["start"]:speech[-1]["end"]]
         task = "translate" if target == "en" else "transcribe"
-        text, detected = self.recognize(audio, task)
+        text, detected = self.recognize(audio, task, language)
         source = {"jw": "jv", "nn": "no"}.get(detected, detected)
         if text and target != "en" and target != source:
             if source not in self.languages:

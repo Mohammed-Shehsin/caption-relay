@@ -63,6 +63,7 @@ export class Capture {
       channelCount: 1, channelCountMode: "explicit", outputChannelCount: [1]
     });
     this.nodes = [source, filter, node];
+    node.port.postMessage(this.version);
     node.port.onmessage = (event) => this.enqueue(event.data);
     node.onprocessorerror = () => this.events.ended("Audio processing stopped. Start captions again.");
     source.connect(filter).connect(node).connect(ctx.destination);
@@ -73,16 +74,16 @@ export class Capture {
     this.version++;
     this.target = target;
     this.pending.length = 0;
-    this.processor?.port.postMessage("reset");
+    this.processor?.port.postMessage(this.version);
   }
 
-  enqueue(pcm) {
-    if (this.closed) return;
+  enqueue({pcm, end, epoch}) {
+    if (epoch !== this.version || this.closed) return;
     if (this.pending.length === 1) {
       this.pending.shift();
       this.events.lag();
     }
-    this.pending.push({ end: this.context.currentTime, pcm, target: this.target, version: this.version });
+    this.pending.push({ end, pcm, target: this.target, version: this.version });
     if (!this.busy) void this.processQueue();
   }
 
@@ -94,7 +95,7 @@ export class Capture {
         const request = this.request = new AbortController();
         const timer = setTimeout(() => request.abort(), 45000);
         try {
-          const response = await sendPhrase(job.pcm, job.target, request.signal);
+          const response = await sendPhrase(job.pcm, job.target, request.signal, this.spoken);
           if (response.status === 429) { this.events.lag(); continue; }
           const result = await response.json();
           if (!response.ok) throw new Error(result.error || "The local engine could not process this phrase.");

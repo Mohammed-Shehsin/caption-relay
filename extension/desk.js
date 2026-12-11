@@ -1,5 +1,5 @@
 import { Capture } from "./capture.js";
-import { configure, prepare, sendPhrase, server } from "./processing.js";
+import { configure, prepare, sendPhrase, server, translateCue } from "./processing.js";
 
 const el = (id) => document.getElementById(id);
 const languageNames = new Intl.DisplayNames(["en"], { type: "language" });
@@ -33,6 +33,7 @@ function renderCaption() {
 
 function controls() {
   el("sources").disabled = !!session;
+  el("spoken").disabled = !!session || !!sampleRequest;
   for (const id of ["address","code","check"]) el(id).disabled = !!session || !!sampleRequest;
   el("toggle").disabled = !!sampleRequest || (!session && (!ready || (mode === "tab" && !candidate?.supported)));
   el("sample").disabled = !ready || !!sampleRequest || !!session;
@@ -79,7 +80,7 @@ function tabMessage(active, data) {
 function showCaption(active, result) {
   if (session !== active) return;
   caption = result.text;
-  state = "Live · " + result.delay.toFixed(1) + " s after phrase";
+  state = "Live · " + result.delay.toFixed(1) + " s since last voiced frame";
   detected = result.source || "";
   const duration = Math.max(3400, Math.min(9000, 1400 + caption.length * 62));
   tabMessage(active, { type: "relay.caption", text: caption, target: active.target, until: Date.now() + duration });
@@ -91,6 +92,7 @@ function showCaption(active, result) {
 function stop(reason = "", error = false) {
   const previous = session;
   session = null;
+  previous?.port?.disconnect();
   previous?.close();
   tabMessage(previous, { type: "relay.clear" });
   overlay = false;
@@ -109,6 +111,7 @@ async function start() {
     lag: () => { if (session === active) message("The engine is catching up. Some audio was skipped."); },
     ended: (reason) => { if (session === active) stop(reason, true); }
   });
+  active.spoken = el('spoken').value;
   session = active;
   caption = detected = "";
   state = "Connecting audio";
@@ -116,6 +119,8 @@ async function start() {
   renderCaption();
   controls();
   try {
+    if (active.mode === "tab" && await startTracks(active)) return;
+    if (session !== active) return;
     await active.start();
     if (session === active) message("");
     if (session !== active) return;
@@ -140,6 +145,65 @@ async function start() {
     }
     stop(reason, true);
   }
+}
+
+async function startTracks(active) {
+  let port;
+  try {
+    await chrome.scripting.executeScript({target:{tabId:active.tab.id}, files:["overlay.js","track-reader.js"]});
+    if (session !== active) return true;
+    port = chrome.tabs.connect(active.tab.id,{name:"relay.tracks",frameId:0});
+  } catch { return false; }
+  active.port = port;
+  let latest, generation = 0, busy = false, using = false;
+  function clearCue() {
+    caption = detected = "";
+    tabMessage(active,{type:"relay.clear"});
+    renderCaption();
+  }
+  active.refreshCue = () => {
+    generation++;
+    clearCue();
+    if (busy || !latest?.text) return;
+    busy = true;
+    void (async () => {
+      try {
+        while (session === active && latest?.text) {
+          const version = generation;
+          const {text,source} = latest;
+          const translated = await translateCue(text,source,active.target,active.loading.signal);
+          if (session !== active || !active.port) return;
+          if (version !== generation) continue;
+          caption = translated; detected = source;
+          tabMessage(active,{type:"relay.caption",text:caption,target:active.target,timed:true,until:Number.MAX_SAFE_INTEGER});
+          renderCaption(); message(""); break;
+        }
+      } catch (e) { if (session === active) message("Subtitle translation failed. " + e.message,true); }
+      finally { busy = false; }
+    })();
+  };
+  return new Promise(resolve => {
+    function fallback() {
+      if (active.port !== port) return;
+      active.port = null; latest = null; generation++; active.refreshCue = null;
+      port.disconnect(); resolve(false);
+      if (using && session === active) {
+        clearCue(); state = "Listening"; renderCaption();
+        active.start().catch(e => { if (session === active) stop(e.message,true); });
+      }
+    }
+    port.onDisconnect.addListener(fallback);
+    port.onMessage.addListener(data => {
+      if (session !== active || active.port !== port) return;
+      if (data.fallback) { fallback(); return; }
+      if (data.ready) {
+        using = overlay = true; state = "Timed subtitles"; renderCaption(); resolve(true);
+      } else {
+        latest = data; active.refreshCue();
+      }
+    });
+    port.postMessage({target:active.target,supported:Array.from(el("language").options,o=>o.value)});
+  });
 }
 
 async function testSample() {
@@ -201,7 +265,7 @@ async function floatCaptions() {
 async function init() {
   const [codes, saved, selected] = await Promise.all([
     fetch(chrome.runtime.getURL("languages.json")).then((r) => r.json()),
-    chrome.storage.local.get(["target","origin","token"]), chrome.storage.session.get("candidate")
+    chrome.storage.local.get(["target","origin","token","spoken"]), chrome.storage.session.get("candidate")
   ]);
   const top = ["en", "pl", "ml", "hi"];
   const other = codes.filter((c) => !top.includes(c)).sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
@@ -217,6 +281,9 @@ async function init() {
   el("address").value = server;
   el("address").oninput = () => { el("code").value = ""; };
   el("code").value = saved.token || "";
+  for (const code of "en pl ml hi de fr es pt it ru tr ar ja ko zh nl uk ta te bn kn ur sv fi da el cs hu ro sk bg he id vi th fa".split(" ")) el("spoken").append(new Option(nameOf(code),code));
+  el("spoken").value = saved.spoken || "";
+  el("spoken").onchange = () => chrome.storage.local.set({spoken:el("spoken").value});
   candidate = selected.candidate;
   renderCaption();
   controls();
@@ -233,6 +300,7 @@ async function init() {
     sampleRequest = null;
     if (!session) { state = "Subtitles"; detected = ""; message(""); }
     session?.setTarget(target);
+    session?.refreshCue?.();
     clearTimeout(expiry);
     caption = "";
     tabMessage(session, { type: "relay.clear" });
@@ -265,6 +333,7 @@ async function init() {
   window.addEventListener("modelprogress", e => { if (session || sampleRequest) message(e.detail); });
   chrome.runtime.onMessage.addListener((data,sender) => {
     if (data.type === "relay.seek" && session?.mode === "tab" && session.tab.id === sender.tab?.id) {
+      if (session.port) return;
       session.setTarget(session.target);
       clearTimeout(expiry); caption = ""; renderCaption();
       tabMessage(session,{type:"relay.clear"});

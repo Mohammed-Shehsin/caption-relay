@@ -23,6 +23,12 @@ onmessage = ({data}) => {
   tail = tail.then(async () => {
     try {
       const targets = await targetList;
+      if (typeof data.text === "string") {
+        const translate = await model("translation");
+        const [result] = await translate(data.text, {src_lang:data.source, tgt_lang:data.target, num_beams:1, max_new_tokens:128});
+        postMessage({id:data.id, result:{text:result.translation_text}});
+        return;
+      }
       const speech = await model("automatic-speech-recognition");
       if (data.prepare) {
         if (data.target !== "en") await model("translation");
@@ -40,7 +46,7 @@ onmessage = ({data}) => {
         if (step > 3) return scores;
         let token;
         if (step === 1) {
-          const [label, best] = languages.reduce((a,b) => scores.data[a[1]] >= scores.data[b[1]] ? a : b);
+          const [label, best] = languages.find(([label]) => label === '<|' + data.source + '|>') || languages.reduce((a,b) => scores.data[a[1]] >= scores.data[b[1]] ? a : b);
           source = label.slice(2,-2);
           source = ({jw:"jv",nn:"no"})[source] || source;
           bridge = data.target !== source && (data.target === "en" || !targets.includes(source));

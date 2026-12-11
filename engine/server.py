@@ -86,6 +86,10 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("X-Caption-Relay") != "1" or self.headers.get_content_type() != "application/octet-stream":
             self.reply(415, {"error": "Expected mono 16 kHz, little-endian PCM16."})
             return
+        language = parse_qs(url.query).get("source", [""])[0] or None
+        if language and language not in "en pl ml hi de fr es pt it ru tr ar ja ko zh nl uk ta te bn kn ur sv fi da el cs hu ro sk bg he id vi th fa".split():
+            self.reply(400, {"error": "Unsupported spoken language."})
+            return
         targets = parse_qs(url.query).get("target", [])
         if len(targets) != 1 or targets[0] not in LANGUAGES:
             self.reply(400, {"error": "Unsupported subtitle language."})
@@ -105,7 +109,7 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(429, {"error": "The engine is busy."})
             return
         try:
-            result = self.server.models.caption(pcm, targets[0])
+            result = self.server.models.caption(pcm, targets[0], language)
         except Exception as exc:
             print(f"Caption processing failed ({type(exc).__name__}): {exc}", flush=True)
             self.reply(500, {"error": "Caption processing failed. Check the engine window for details."})

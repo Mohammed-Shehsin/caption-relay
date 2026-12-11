@@ -63,7 +63,7 @@
     clearTimeout(timer);
     current = message;
     paint();
-    timer = setTimeout(clear, Math.max(0, current.until - Date.now()));
+    if (!message.timed) timer = setTimeout(clear, Math.max(0, current.until - Date.now()));
   });
   document.addEventListener("seeking", e => {
     if (e.target instanceof HTMLMediaElement) {

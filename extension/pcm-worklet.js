@@ -8,7 +8,8 @@ class PhraseProcessor extends AudioWorkletProcessor {
     super();
     this.ratio = sampleRate / 16000;
     this.reset();
-    this.port.onmessage = () => this.reset();
+    this.epoch = 0;
+    this.port.onmessage = ({ data }) => { this.epoch = data; this.reset(); };
   }
 
   reset() {
@@ -43,14 +44,14 @@ class PhraseProcessor extends AudioWorkletProcessor {
           this.energy += value * value;
           this.sum = 0;
           this.remaining = this.ratio;
-          if (this.offset === FRAME) this.acceptFrame();
+          if (this.offset === FRAME) this.acceptFrame((currentFrame + index + 1) / sampleRate);
         }
       }
     }
     return true;
   }
 
-  acceptFrame() {
+  acceptFrame(time) {
     const frame = this.frame;
     const loud = this.energy / FRAME >= 0.000009;
     this.frame = new Int16Array(FRAME);
@@ -73,7 +74,7 @@ class PhraseProcessor extends AudioWorkletProcessor {
       if (this.voiced >= 7) {
         const pcm = new Int16Array(frames * FRAME);
         this.phrase.forEach((part, index) => pcm.set(part, index * FRAME));
-        this.port.postMessage(pcm.buffer, [pcm.buffer]);
+        this.port.postMessage({ pcm: pcm.buffer, end: time - this.quiet * 0.02, epoch: this.epoch }, [pcm.buffer]);
       }
       this.phrase = [];
       this.quiet = 0;

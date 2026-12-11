@@ -9,9 +9,15 @@ Translate speech from a Chrome tab or shared computer audio into subtitles. The 
 3. For a desktop player, choose **Computer audio**, select a surface with **Share system audio**, and click **Float captions**. This includes other apps playing on that output. Keep the desk open or minimized. Close it or click **Stop captions** to end capture.
 4. Use **Processing settings and speech test** to check the included English recording. Short phrases, singing, instrumental music and protected playback can reduce accuracy or yield silence.
 
+## Version 2.1
+
+On a media tab, Caption Relay first looks for accessible HTML subtitle or caption tracks with language metadata. It prefers a track in the target language, then the active track. It translates other supported tracks on-device. Cue changes follow the player clock, including pauses and seeks. A slow translation may miss a short cue. Embedded and custom players can expose only audio to the extension. Audio recognition starts when an accessible track is unavailable.
+
+Choose **Spoken language** before starting to override automatic recognition. The option applies to captured audio. Update self-hosted servers for source-language overrides. Audio delay is measured from the end of the last above-threshold audio frame to the result reaching the desk, including segmentation and inference.
+
 ## Timing
 
-Continuous audio is submitted after at most 2.8 seconds. Short utterances close after 260 ms of silence. After 1.4 seconds, a 100 ms pause can close a phrase. One pending phrase is retained during inference. Changing subtitle language or seeking in an accessible top-level media element invalidates old results. The desk reports time from phrase submission to inference completion. Recognition, translation and network transit add to the segmentation delay. Slow devices may skip phrases.
+Continuous audio is submitted after at most 2.8 seconds. Short utterances close after 260 ms of silence. After 1.4 seconds, a 100 ms pause can close a phrase. One pending phrase is retained during inference. Changing subtitle language or seeking in an accessible top-level media element invalidates old results. The desk reports estimated delay since the last voiced frame. Recognition, translation and network transit add to the segmentation delay. Slow devices may skip phrases.
 
 ## Shared VM
 

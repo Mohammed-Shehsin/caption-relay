@@ -38,7 +38,13 @@ export async function prepare(target,signal) {
   const r = await remote("health",AbortSignal.any([signal,AbortSignal.timeout(10000)]));
   if (!r.ok || (await r.json()).service !== "caption-relay") throw Error("Check your server address and access code.");
 }
-export async function sendPhrase(pcm,target,signal) {
-  if (server) return remote("caption?target="+encodeURIComponent(target),signal,pcm);
-  return Response.json(await device({pcm,target},signal));
+export async function sendPhrase(pcm,target,signal,source = "") {
+  if (server) return remote("caption?target="+encodeURIComponent(target) + "&source=" + encodeURIComponent(source),signal,pcm);
+  return Response.json(await device({pcm,target,source},signal));
+}
+
+export async function translateCue(text, source, target, signal) {
+  if (source === target || !text) return text;
+  const result = await device({text, source, target}, signal);
+  return result.text;
 }
